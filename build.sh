@@ -190,12 +190,23 @@ mv pyconfig.h.new pyconfig.h
 sed "s|^#define HAVE_POLL 1\$|/* #undef HAVE_POLL */|" pyconfig.h > pyconfig.h.new
 mv pyconfig.h.new pyconfig.h
 
-# 3. Replace -std=c99 with -std=gnu99.  Strict C99 hides POSIX declarations
+# 3. Disable HAVE_WCSFTIME.  configure finds wcsftime() in OpenServer's libc
+#    and time_strftime() then uses it in place of strftime().  SCO's
+#    wcsftime returns 0 for almost every real format string, so
+#    time.strftime and datetime.strftime hand back an empty string with no
+#    error: "%Y" gives "2026" but "%Y-%m-%d", "%H:%M" and even "%%" all give
+#    "".  The same formats against the same struct tm are correct through
+#    strftime, so this is wcsftime alone.  CPython already does exactly this
+#    for Windows in Modules/timemodule.c, for a narrower wcsftime fault.
+sed "s|^#define HAVE_WCSFTIME 1\$|/* #undef HAVE_WCSFTIME */|" pyconfig.h > pyconfig.h.new
+mv pyconfig.h.new pyconfig.h
+
+# 4. Replace -std=c99 with -std=gnu99.  Strict C99 hides POSIX declarations
 #    such as struct sigaction in SCO's headers.
 sed "s|-std=c99|-std=gnu99|g" Makefile > Makefile.new
 mv Makefile.new Makefile
 
-# 4. Declare the POSIX clocks.  OpenServer's libc has none of them; FSU
+# 5. Declare the POSIX clocks.  OpenServer's libc has none of them; FSU
 #    pthreads supplies clock_gettime and clock_getres, both over
 #    gettimeofday.  Its declarations live in
 #    <pthread/types.h> and <pthread/signal.h>, which the interpreter's timing

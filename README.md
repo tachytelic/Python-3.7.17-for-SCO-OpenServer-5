@@ -55,7 +55,7 @@ first and unpack somewhere with room.
 
 ```sh
 # On the SCO box
-/usr/local/bin/curl -LO https://github.com/tachytelic/Python-3.7.17-for-SCO-OpenServer-5/releases/download/v1.0.0/python-3.7.17-sco.tar.gz
+/usr/local/bin/curl -LO https://github.com/tachytelic/Python-3.7.17-for-SCO-OpenServer-5/releases/download/v1.0.1/python-3.7.17-sco.tar.gz
 gtar xzf python-3.7.17-sco.tar.gz
 mv py_install /usr/local/python-3.7.17
 ln -s /usr/local/python-3.7.17/bin/python3 /usr/local/bin/python3
@@ -273,16 +273,18 @@ is present. Allow around 40 minutes.
 
 ### What the build script does after configure
 
-Four edits, each of which is a platform fact rather than a preference:
+Five edits, each of which is a platform fact rather than a preference:
 
 1. **Undefine `HAVE_KQUEUE`.** SCO has a `<sys/event.h>` from some package
    but not the API behind it, and `selectmodule.c` does not compile with it
    defined.
 2. **Undefine `HAVE_POLL`**, so that socket timeouts and `selectors.py` use
    `select()`. See "What is not included" above.
-3. **Rewrite `-std=c99` to `-std=gnu99`.** Strict C99 hides POSIX
+3. **Undefine `HAVE_WCSFTIME`.** See "Three platform bugs found while doing
+   this" below.
+4. **Rewrite `-std=c99` to `-std=gnu99`.** Strict C99 hides POSIX
    declarations, `struct sigaction` among them, in SCO's headers.
-4. **Declare the POSIX clocks and set `THREAD_STACK_SIZE` to 1 MiB** in
+5. **Declare the POSIX clocks and set `THREAD_STACK_SIZE` to 1 MiB** in
    `pyconfig.h`. The clocks come from the threads library, whose
    declarations live in headers the interpreter's timing code does not
    include.
@@ -294,7 +296,7 @@ so `_POSIX_THREADS` is never defined and `Include/pythread.h` stops the
 build with "Require native threads". `--without-c-locale-coercion` is also
 needed, because PEP 538 calls `setenv`, which SCO's libc has not got.
 
-### Two platform bugs found while doing this
+### Three platform bugs found while doing this
 
 Recorded here because they affect anything else built on this box:
 
@@ -303,6 +305,18 @@ Recorded here because they affect anything else built on this box:
   `size_t` is `0xffffffff`. It is not compiler dependent. `_decimal`
   compares `SIZE_MAX` against its own arithmetic and refuses to build, and
   any code that sizes an allocation from `SIZE_MAX` gets half the answer.
+- **SCO's `wcsftime` returns 0 for almost every format string.**
+  `configure` finds it in libc and defines `HAVE_WCSFTIME`, after which
+  `time_strftime()` calls `wcsftime` rather than `strftime`, and CPython
+  turns a 0 return into an empty string with no error. So `time.strftime`
+  and `datetime.strftime` silently produce nothing: `"%Y"` gives `"2026"`
+  but `"%Y-%m-%d"`, `"%H:%M"` and even `"%%"` all give `""`. libc's
+  `strftime` is correct for the same formats against the same `struct tm`,
+  measured in C over 22 formats and four `tm` variants, so this is
+  `wcsftime` alone. CPython already undefines `HAVE_WCSFTIME` for Windows
+  in `Modules/timemodule.c` over a narrower fault of the same kind.
+  Anything on this platform that reaches for `wcsftime` gets an empty
+  string rather than an error.
 - **`times()` runs slow under virtualisation.** On an ESXi guest it
   advances at 0.73 of real time, because it counts clock interrupts and a
   guest loses them. Anything deriving a monotonic clock from `times()` will
